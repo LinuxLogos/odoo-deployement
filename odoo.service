@@ -1,0 +1,36 @@
+# =============================================================================
+# /etc/systemd/system/odoo.service — Unité systemd pour Odoo 19
+# =============================================================================
+# Déploiement : sudo cp config/odoo.service /etc/systemd/system/odoo.service
+#               sudo systemctl daemon-reload
+#               sudo systemctl enable --now odoo.service
+# =============================================================================
+
+[Unit]
+Description=Odoo 19 — Serveur ERP
+Documentation=https://www.odoo.com
+After=network.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=odoo
+Group=odoo
+WorkingDirectory=/opt/odoo/odoo-server
+
+ExecStart=/opt/odoo/venv/bin/python3 \
+          /opt/odoo/odoo-server/odoo-bin \
+          -c /etc/odoo-server.conf
+
+# Redémarrage automatique en cas d'échec
+KillMode=mixed
+Restart=on-failure
+RestartSec=5
+
+# Sécurité
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=read-only
+
+[Install]
+WantedBy=multi-user.target

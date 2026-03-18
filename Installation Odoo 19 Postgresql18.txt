@@ -1,0 +1,273 @@
+Installation Odoo-19 Avec PostgreSQL 18 Sur Ubuntu Server 24.4.3 lts
+
+Commande de mise à jour serveur 
+sudo apt clean
+sudo apt update
+sudo dpkg --configure -a
+sudo apt install -f
+sudo apt full-upgrade
+sudo apt autoremove --purge
+sudo apt update
+
+Installation Postgresql18
+sudo apt install -y postgresql-common
+sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh
+
+sudo apt install curl ca-certificates
+sudo install -d /usr/share/postgresql-common/pgdg
+sudo curl -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc --fail https://www.postgresql.org/media/keys/ACCC4CF8.asc
+
+. /etc/os-release
+
+sudo sh -c "echo 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $VERSION_CODENAME-pgdg main' > /etc/apt/sources.list.d/pgdg.list"
+
+sudo rm /etc/apt/sources.list.d/pgdg.list
+sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh
+
+sudo apt install postgresql-18
+sudo apt update
+
+
+Préparation du système
+Avant d'installer Odoo, il est crucial de préparer votre serveur Ubuntu et d'installer les dépendances système nécessaires.
+
+Mise à jour du système : Connectez-vous à votre serveur et mettez à jour la liste des paquets.
+
+bash
+sudo apt update && sudo apt upgrade -y
+
+
+Sécurisation du serveur (Recommandé) : Installez fail2ban pour protéger votre serveur contre les attaques par force brute.
+
+bash
+sudo apt install -y openssh-server fail2ban
+sudo systemctl enable fail2ban --now
+
+
+Installation des paquets système requis : Ces paquets sont indispensables au bon fonctionnement d'Odoo et de ses composants.
+
+bash
+sudo apt install -y git python3-pip python3-venv python3-dev build-essential wget \
+libxml2-dev libxslt1-dev libldap2-dev libsasl2-dev libjpeg-dev zlib1g-dev \
+libpq-dev nodejs npm postgresql postgresql-client postgresql-contrib
+
+
+wkhtmltopdf : Odoo utilise cet outil pour générer des PDF. Il est important d'installer la version 0.12.6 qui est compatible.
+
+bash
+sudo wget https://github.com/wkhtmltopdf/packaging/releases/download/0.12.6-1/wkhtmltox_0.12.6-1.bionic_amd64.deb
+sudo dpkg -i wkhtmltox_0.12.6-1.bionic_amd64.deb
+sudo apt install -f
+
+
+
+Configuration de la base de données PostgreSQL
+Odoo utilise PostgreSQL comme base de données. Vous devez créer un utilisateur et une base de données dédiés.
+
+Création de l'utilisateur PostgreSQL : Créez un utilisateur nommé odoo dans PostgreSQL.
+
+sudo -u postgres psql -c "CREATE USER odoo WITH PASSWORD 'mot de passe fort';"
+sudo -u postgres psql -c "ALTER USER odoo WITH SUPERUSER;"
+
+
+📥 Installation d'Odoo 19
+Nous allons maintenant installer Odoo 19 depuis les sources officielles.
+
+
+Créer le répertoire /opt/odoo s'il n'existe pas
+bash
+sudo mkdir -p /opt/odoo
+Changer le propriétaire du répertoire
+bash
+sudo chown odoo:odoo /opt/odoo
+sudo chmod 755 /opt/odoo
+
+
+Récupération du code source : Clonez le dépôt Git d'Odoo 19 en utilisant l'utilisateur odoo.
+
+bash
+sudo -u odoo -H bash -c 'cd /opt/odoo && git clone --depth 1 --branch 19.0 https://github.com/odoo/odoo.git odoo-server'
+
+
+Configuration de l'environnement Python : Créez et activez un environnement virtuel Python, puis installez les dépendances requises.
+
+bash
+sudo -u odoo -H bash -c '
+cd /opt/odoo
+python3 -m venv venv
+source venv/bin/activate
+pip install --upgrade pip
+pip install -r /opt/odoo/odoo-server/requirements.txt
+'
+
+
+Configuration d'Odoo
+Créez et configurez le fichier de configuration d'Odoo.
+
+Création du fichier de configuration : Créez le fichier /etc/odoo-server.conf et ajoutez-y la configuration de base.
+
+bash
+sudo nano /etc/odoo-server.conf
+
+
+Contenu de la configuration : Collez la configuration suivante. Vous devez impérativement modifier le mot de passe administrateur admin_passwd et vous assurer que le db_password correspond à celui que vous avez défini pour l'utilisateur PostgreSQL odoo.
+
+[options]
+admin_passwd = votre_mot_de_passe_admin_super_securise
+db_host = localhost
+db_port = 5432
+db_user = odoo
+db_password = le_mot_de_passe_postgresql_pour_odoo
+addons_path = /opt/odoo/odoo-server/addons
+logfile = /var/log/odoo/odoo-server.log
+
+; Optimisation PERFORMANCE HAUTE CHARGE
+workers = 20
+max_cron_threads = 4
+limit_memory_hard = 4294967296
+limit_memory_soft = 3221225472
+limit_time_cpu = 120
+limit_time_real = 300
+limit_request = 8192
+limit_time_real_cron = 600
+
+; Cache et sessions
+db_maxconn = 64
+db_template = template0
+list_db = True
+proxy_mode = True
+x_sendfile = True
+
+; Performance HTTP
+xmlrpc_port = 8069
+xmlrpc_interface = 172.16.126.10
+netrpc_interface = 172.16.126.10
+
+
+
+Optimisation PostgreSQL critique
+Éditer la configuration PostgreSQL
+bash
+sudo nano /etc/postgresql/*/main/postgresql.conf
+Paramètres PostgreSQL optimisés
+ini
+# Mémoire
+shared_buffers = 2GB
+effective_cache_size = 4GB
+work_mem = 32MB
+maintenance_work_mem = 512MB
+
+# Connexions
+max_connections = 200
+superuser_reserved_connections = 10
+
+# Performance
+random_page_cost = 1.1
+effective_io_concurrency = 200
+max_worker_processes = 8
+max_parallel_workers_per_gather = 4
+max_parallel_workers = 8
+
+# Write-ahead Log
+wal_buffers = 16MB
+checkpoint_completion_target = 0.9
+Redémarrer PostgreSQL
+bash
+sudo systemctl restart postgresql
+🔧 Configuration système pour haute performance
+Augmenter les limites du système
+bash
+sudo nano /etc/security/limits.conf
+Ajouter à la fin :
+
+ini
+odoo soft nofile 65536
+odoo hard nofile 65536
+odoo soft nproc 8192
+odoo hard nproc 8192
+postgres soft nofile 65536
+postgres hard nofile 65536
+Optimiser la mémoire et les réseaux
+bash
+sudo nano /etc/sysctl.conf
+Ajouter :
+
+ini
+# Optimisation mémoire et réseau
+net.core.somaxconn = 65536
+net.ipv4.tcp_max_syn_backlog = 65536
+vm.overcommit_memory = 1
+vm.swappiness = 10
+Appliquer les modifications :
+
+bash
+sudo sysctl -p
+
+
+
+
+
+Définition des permissions et des dossiers : Assurez-vous que l'utilisateur odoo est propriétaire du fichier de configuration et créez le répertoire de logs.
+
+bash
+sudo mkdir -p /var/log/odoo
+sudo chown odoo:odoo /var/log/odoo
+sudo chown odoo:odoo /etc/odoo-server.conf
+sudo chmod 640 /etc/odoo-server.conf
+
+
+Gestion du service avec systemd
+Pour qu'Odoo démarre automatiquement au boot et puisse être géré comme un service, créez un fichier de service systemd.
+
+Création du service : Créez le fichier de service.
+
+bash
+sudo nano /etc/systemd/system/odoo.service
+
+Configuration du service : Ajoutez le contenu suivant.
+
+[Unit]
+Description=Odoo 19
+Documentation=https://www.odoo.com
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=odoo
+Group=odoo
+WorkingDirectory=/opt/odoo/odoo-server
+ExecStart=/opt/odoo/venv/bin/python3 /opt/odoo/odoo-server/odoo-bin -c /etc/odoo-server.conf
+KillMode=mixed
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+
+
+
+Démarrage et activation du service : Rechargez systemd, démarrez Odoo et activez le démarrage automatique.
+
+bash
+sudo systemctl daemon-reload
+sudo systemctl start odoo.service
+sudo systemctl enable odoo.service
+
+
+Accès et finalisation
+Odoo est maintenant installé et fonctionne. Pour finaliser l'installation :
+
+Vérification du statut : Assurez-vous que le service fonctionne sans erreur.
+
+bash
+sudo systemctl status odoo.service
+
+
+Consultation des logs : Si vous rencontrez des problèmes, consultez les logs en temps réel.
+
+bash
+sudo tail -f /var/log/odoo/odoo-server.log
+
+
+Accès à l'interface Odoo : Ouvrez votre navigateur web et accédez à http://172.16.126.10:8069
+
